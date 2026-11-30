@@ -65,6 +65,8 @@ const RETRAIT_SEGMENT = 3
 /** Spring of the range box as it grows / shrinks under the finger. */
 const RESSORT_SEGMENT = { damping: 20, stiffness: 300, mass: 0.6 }
 
+const NOW = DateTime.now();
+
 type SegmentPlageProps = {
     rangee: number;
     colonneDebut: number;
@@ -319,7 +321,7 @@ export default function CalendarMonthView({
      */
     function titreJour(jour: DateTime): string {
         const date = jour.toFormat('cccc d MMMM')
-        if (jour.hasSame(DateTime.now(), 'day')) return `${t('month.today')} · ${date}`
+        if (jour.hasSame(NOW, 'day')) return `${t('month.today')} · ${date}`
         return date.charAt(0).toUpperCase() + date.slice(1)
     }
 
@@ -640,12 +642,16 @@ export default function CalendarMonthView({
         week: {
             flexDirection: 'row',
         },
-        dayCell: {
+        dayCell: {           
             flex: 1,
             aspectRatio: 1,
             alignItems: 'center',
             justifyContent: 'center',
             gap: 2,
+        },
+        todayDayCell: {
+            borderWidth:1, 
+            borderColor: colors.border,
         },
         dayLabel: {
             color: colors.text,
@@ -661,8 +667,7 @@ export default function CalendarMonthView({
         dayLabelDansPlage: {
             fontFamily: fonts.title,
         },
-        dayCircleSelectionne: {
-            backgroundColor: colors.secondary,
+        dayCircle: {
             borderRadius: 100,
             width: 32,
             height: 32,
@@ -676,6 +681,8 @@ export default function CalendarMonthView({
             backgroundColor: colors.secondary,
         },
         pointsEvenements: {
+            bottom:4,
+            position:"absolute",
             minHeight: 4,
             flexDirection: 'row',
             justifyContent: 'center',
@@ -854,9 +861,11 @@ export default function CalendarMonthView({
                             // A tapped day is circled; a range is boxed instead.
                             const estSelectionne = !plageAffichee && !enTrainDeSelectionner
                                 && !!selectedDate && jour.hasSame(selectedDate, 'day')
+                            
                             //Modified by Gabriel to add a colored dot if an external event is present
                             const dateTexte = jour.toISODate() ?? ''
                             const evenementsDuJour = datesAvecEvenements.get(dateTexte) ?? []
+
                             // Sync events keep their usual dot; imported events get their own colors.
                             const evenementsInternes = evenementsDuJour.filter(evenement => !evenement.source || evenement.source === 'sync')
                             // Multiple events from one calendar shouldn't create a row of identical dots.
@@ -878,16 +887,23 @@ export default function CalendarMonthView({
                             return (
                                 <TouchableOpacity
                                     key={jour.toISODate()}
-                                    style={s.dayCell}
+                                    style={[
+                                        s.dayCell,
+                                        ]}
                                     // Selects this day (the parent then clears any confirmed range).
                                     onPress={() => onSelectDay(jour)}
                                 >
-                                    <View style={estSelectionne ? s.dayCircleSelectionne : undefined}>
-                                        <Text style={[
-                                            s.dayLabel,
+                                    <View style={[
+                                        s.dayCircle,
+                                        estSelectionne && {backgroundColor: colors.secondary},
+                                        NOW.hasSame(jour, 'day') && s.todayDayCell]}>
+                                        <Text style={[                                            
+                                            s.dayLabel,                                            
                                             estSelectionne && s.dayLabelSelectionne,
                                             estDansPlage && s.dayLabelDansPlage,
                                             !estSelectionne && !estDansPlage && horsMois && s.dayLabelHorsMois,
+                                            
+                                            
                                         ]}>
                                             {jour.day}
                                         </Text>
