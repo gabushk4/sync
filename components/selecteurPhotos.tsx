@@ -2,11 +2,9 @@ import { Ref, useImperativeHandle, useState } from 'react'
 import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
-import * as MediaLibrary from 'expo-media-library/legacy'
 import { useTranslation } from 'react-i18next'
 import Icon from '@react-native-vector-icons/ionicons'
 
-import GaleriePhotos, { type ChoixGalerie } from '@/components/galeriePhotos'
 import Spinner from '@/components/spinner'
 import { usePalette } from '@/contextes/contextePalette'
 import catcher from '@/functions/catcher'
@@ -16,11 +14,11 @@ export type PhotoAEnvoyer = {
     uri: string,
     mimeType?: string,
     nomFichier?: string,
-    /** the photo's library id: the same photo, whatever copy was made of it */
+    /** the photo's id: the same photo, whatever copy was made of it */
     cle?: string,
 }
 
-/** What the screen can do with the picker: open the gallery from its own button */
+/** What the screen can do with the picker: open it from its own button */
 export type SelecteurPhotosRef = { ouvrir: () => void }
 
 type Props = {
@@ -39,36 +37,34 @@ type Props = {
 const COTE_MAX = 2048
 
 /**
- * Which photo of the library a system picker asset is: its library id, else its name,
- * size and dimensions (each pick gives a new copy, so not its uri).
+ * The identity of a picked photo: the picker's asset id when it has one, else its uri
+ * (each pick gives a new copy, but the uri identifies it within a session).
  */
-const clePhoto = (a: ImagePicker.ImagePickerAsset) =>
-    a.assetId ?? `${a.fileName ?? ''}-${a.fileSize ?? ''}-${a.width}x${a.height}`
+const clePhoto = (a: ImagePicker.ImagePickerAsset) => a.assetId ?? a.uri
 
 /**
- * A photo checked in the gallery, made ready to send: the file itself (downloaded from
- * iCloud if needed), as a JPEG at quality 0.7 (an iPhone photo is a HEIC the server
+ * A photo picked with the system picker, made ready to send: the file itself (downloaded
+ * from iCloud if needed), as a JPEG at quality 0.7 (an iPhone photo is a HEIC the server
  * can't read).
  */
-async function preparerPhoto(asset: MediaLibrary.Asset): Promise<PhotoAEnvoyer> {
-    const info = await MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true })
-    const contexte = ImageManipulator.manipulate(info.localUri ?? asset.uri)
-    if (Math.max(asset.width, asset.height) > COTE_MAX) {
+async function preparerPhoto(asset: ImagePicker.ImagePickerAsset): Promise<PhotoAEnvoyer> {
+    const contexte = ImageManipulator.manipulate(asset.uri)
+    const cote = Math.max(asset.width, asset.height)
+    if (cote > COTE_MAX) {
         contexte.resize(asset.width >= asset.height ? { width: COTE_MAX } : { height: COTE_MAX })
     }
     const image = await contexte.renderAsync()
     const resultat = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.7 })
-    const nom = (asset.filename || 'photo').replace(/\.[^.]+$/, '')
-    return { uri: resultat.uri, mimeType: 'image/jpeg', nomFichier: `${nom}.jpg`, cle: asset.id }
+    const nom = (asset.fileName || 'photo').replace(/\.[^.]+$/, '')
+    return { uri: resultat.uri, mimeType: 'image/jpeg', nomFichier: `${nom}.jpg`, cle: clePhoto(asset) }
 }
 
 /**
- * The app's way to add photos, the same everywhere (messages, event album...): the
- * picked photos in a strip, with on its left a + that stays there however far they're
- * scrolled. The + (or the screen's own button, through `ref.ouvrir()`) opens the app's
- * gallery with the photos already picked checked: add some, uncheck some, never the
- * same one twice. Without access to the photos (refused, Expo Go on Android), the
- * system picker instead (a photo picked again is skipped).
+ * The app's way to add photos, the same everywhere (messages, event album...): the system's
+ * photo picker (`ImagePicker.launchImageLibraryAsync` — Photo Picker on Android, PHPicker on
+ * iOS: no media permission needed), several at a time, up to `max`; the picked photos are
+ * made ready (ImageManipulator: JPEG, quality 0.7, longest side 2048) before being added.
+ * A photo already picked is never added twice.
  *
  * @example
  * const selecteur = useRef<SelecteurPhotosRef>(null)
@@ -78,7 +74,6 @@ async function preparerPhoto(asset: MediaLibrary.Asset): Promise<PhotoAEnvoyer> 
 export default function SelecteurPhotos({ photos, onChange, max, desactive = false, onPreparation, ref }: Props) {
     const { colors } = usePalette()
     const { t } = useTranslation('inbox')
-    const [galerieOuverte, setGalerieOuverte] = useState(false)
     const [preparation, setPreparation] = useState(false)
 
     const changerPreparation = (enCours: boolean) => {
@@ -86,26 +81,18 @@ export default function SelecteurPhotos({ photos, onChange, max, desactive = fal
         onPreparation?.(enCours)
     }
 
-    const ouvrir = () => {
-        if (desactive || preparation) return
-        setGalerieOuverte(true)
-    }
-    useImperativeHandle(ref, () => ({ ouvrir }))
-
-    // The gallery's choice: the photos already there stay as they were, the new ones are
-    // made ready; unchecked ones leave the strip. In the order they were checked.
-    const appliquerGalerie = async (choix: ChoixGalerie[]) => {
-        setGalerieOuverte(false)
-        const parCle = new Map(photos.map((p) => [p.cle ?? p.uri, p]))
+    const preparerEtAjouter = async (assets: ImagePicker.ImagePickerAsset[]) => {
         changerPreparation(true)
         try {
-            const resultat: PhotoAEnvoyer[] = []
-            for (const { id, asset } of choix) {
-                const existante = parCle.get(id)
-                if (existante) resultat.push(existante)
-                else if (asset) resultat.push(await preparerPhoto(asset))
+            const dejaLa = new Set(photos.map((p) => p.cle ?? p.uri))
+            const nouvelles: PhotoAEnvoyer[] = []
+            for (const asset of assets) {
+                const cle = clePhoto(asset)
+                if (dejaLa.has(cle)) continue
+                dejaLa.add(cle)
+                nouvelles.push(await preparerPhoto(asset))
             }
-            onChange(resultat.slice(0, max))
+            if (nouvelles.length > 0) onChange([...photos, ...nouvelles].slice(0, max))
         } catch (error) {
             catcher(error, t('gallery.prepareFailed'))
         } finally {
@@ -113,30 +100,20 @@ export default function SelecteurPhotos({ photos, onChange, max, desactive = fal
         }
     }
 
-    // No access to the photos in the app: the system picker (it can't show the ones
-    // already picked). Quality 0.7: lighter, still sharp.
-    const choisirAvecLeSysteme = async () => {
-        setGalerieOuverte(false)
+    const ouvrir = async () => {
         const place = max - photos.length
-        if (place <= 0) return
+        if (desactive || preparation || place <= 0) return
         const resultat = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: 'images',
+            mediaTypes: ['images'],
             quality: 0.7,
             allowsMultipleSelection: true,
             selectionLimit: place,
             orderedSelection: true,
         })
         if (resultat.canceled || !resultat.assets?.length) return
-        const dejaLa = new Set(photos.map((p) => p.cle ?? p.uri))
-        const nouvelles: PhotoAEnvoyer[] = []
-        for (const a of resultat.assets) {
-            const cle = clePhoto(a)
-            if (dejaLa.has(cle)) continue
-            dejaLa.add(cle)
-            nouvelles.push({ uri: a.uri, mimeType: a.mimeType, nomFichier: a.fileName ?? undefined, cle })
-        }
-        if (nouvelles.length > 0) onChange([...photos, ...nouvelles].slice(0, max))
+        await preparerEtAjouter(resultat.assets)
     }
+    useImperativeHandle(ref, () => ({ ouvrir }))
 
     const retirer = (uri: string) => onChange(photos.filter((p) => p.uri !== uri))
 
@@ -146,7 +123,7 @@ export default function SelecteurPhotos({ photos, onChange, max, desactive = fal
                 <View style={s.rangee}>
                     {!desactive && (
                         <TouchableOpacity
-                            onPress={ouvrir}
+                            onPress={() => ouvrir()}
                             disabled={preparation}
                             accessibilityRole="button"
                             accessibilityLabel={t('photo.add')}
@@ -183,15 +160,6 @@ export default function SelecteurPhotos({ photos, onChange, max, desactive = fal
                         ))}
                     </ScrollView>
                 </View>
-            )}
-            {galerieOuverte && (
-                <GaleriePhotos
-                    dejaChoisies={photos.map((p) => p.cle ?? p.uri)}
-                    max={max}
-                    onFermer={() => setGalerieOuverte(false)}
-                    onValider={appliquerGalerie}
-                    onIndisponible={choisirAvecLeSysteme}
-                />
             )}
         </>
     )
