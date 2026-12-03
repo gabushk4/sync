@@ -25,6 +25,12 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.alkemist.sync",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -73,16 +79,14 @@
         }
       ],
       "expo-asset",
+      "expo-image",
       [
-        "expo-media-library",
+        "expo-image-picker",
         {
           "photosPermission": "Sync accède à tes photos pour que tu puisses les envoyer dans tes conversations.",
-          "granularPermissions": [
-            "photo"
-          ]
+          "cameraPermission": "Sync utilise la caméra pour scanner le code QR des événements."
         }
-      ],
-      "expo-image"
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

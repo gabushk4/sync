@@ -76,7 +76,12 @@
 - **Fichiers impactés :** `abstractions/touchableOpacityAbs.tsx`.
 
 ## 2026-11-22 - Rejouer le tutoriel depuis les réglages
-- **Contexte :** Après avoir terminé le tutoriel, le membre devait pouvoir le relancer sans réinitialiser manuellement le stockage.
+- Après avoir terminé le tutoriel, le membre devait pouvoir le relancer sans réinitialiser manuellement le stockage.
 - **Décision :** Ajouter une ligne lien dans les réglages qui réinitialise la clé persistée et l'état du contexte afin que le slideshow réapparaisse immédiatement.
-- **Fichiers impactés :** `app/(tabs)/profile/settings/index.tsx`, `components/settingsRow.tsx`, `contextes/contexteTutoriel.tsx`, `types/settings.ts`.
+- **Conséquences :** `app/(tabs)/profile/settings/index.tsx`, `contextes/contexteTutoriel.tsx`, `types/settings.ts`.
 
+## 2026-12-02 - Remplacement de la galerie maison (expo-media-library) par le sélecteur système (expo-image-picker)
+- **Contexte :** Google Play a rejeté l'envoi (HTTP 403) : les permissions photo/vidéo (`READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO`) exigent une déclaration de « fonctionnalité principale » que l'app ne peut pas justifier (calendrier de temps libres). La galerie maison (`expo-media-library/legacy`) demandait ces permissions.
+- **Décision :** Supprimer toute dépendance aux permissions médias : utiliser le sélecteur système (`ImagePicker.launchImageLibraryAsync`, Photo Picker Android / PHPicker iOS, aucune permission requise), retirer `expo-media-library` du projet, et bloquer `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` via `expo.android.blockedPermissions`.
+- **Conséquences :** `components/galeriePhotos.tsx` supprimé ; `components/selecteurPhotos.tsx` devient le seul flux d'ajout de photos (picker système → `preparerPhoto` via `ImageManipulator`, JPEG q0.7, côté max 2048 → `PhotoAEnvoyer` inchangé). `app.json` : plugin `expo-image-picker` ajouté (photosPermission/cameraPermission conservés, CAMERA maintenu pour le scan QR), entrée `expo-media-library` retirée. Aucun appel à `requestMediaLibraryPermissionsAsync`/`requestPermissionsAsync` avant le picker.
+- **Note :** le plugin `expo-image-picker` n'ajoute pas les permissions Android médias en lecture seule ; `blockedPermissions` (via `tools:node="remove"`) est le canal officiel pour retirer celles des librairies. Le manifeste fusionné généré par prebuild ne montre plus aucune permission `READ_MEDIA_*` / `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` (CAMERA et RECORD_AUDIO conservés, utilisés).

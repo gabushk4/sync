@@ -35,6 +35,14 @@ jobs:
 
       - name: Vérifier l'authentification
         run: eas whoami
+      
+      - name: Debug fingerprint
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          npx @expo/fingerprint fingerprint:generate --platform "$PLATFORM" > fp-details.json
+          jq '.sources[] | {type, id, hash}' fp-details.json
+          eas build:list --platform "$PLATFORM" --build-profile production --status finished --limit 3 --json --non-interactive | jq '.[] | {id, runtimeVersion}'
 
       - name: Un build correspond-il au fingerprint local ?
         id: check
@@ -50,11 +58,13 @@ jobs:
             --platform "$PLATFORM" \
             --build-profile "$PROFILE" \
             --status finished \
-            --limit 20 \
+            --limit 50 \
             --json --non-interactive > builds.json
 
           RUNTIMES=$(jq -r '.[].runtimeVersion' builds.json)
 
+          echo "$RUNTIMES"
+          
           if echo "$RUNTIMES" | grep -qx "$LOCAL"; then
             echo "has_build=true" >> "$GITHUB_OUTPUT"
           else
